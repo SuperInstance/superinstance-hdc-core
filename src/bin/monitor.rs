@@ -36,7 +36,11 @@ struct StateBin {
 )]
 struct Opt {
     /// State bin file path
-    #[structopt(short = "s", long = "state", default_value = "/dev/shm/superinstance/state.bin")]
+    #[structopt(
+        short = "s",
+        long = "state",
+        default_value = "/dev/shm/superinstance/state.bin"
+    )]
     state_file: String,
 
     /// Update interval in milliseconds
@@ -107,20 +111,18 @@ fn main() {
     let opt = Opt::from_args();
 
     if opt.verbose {
-        println!(
-            "Monitoring {} every {}ms",
-            opt.state_file, opt.interval
-        );
+        println!("Monitoring {} every {}ms", opt.state_file, opt.interval);
     }
 
     let mut stdout = StandardStream::stdout(ColorChoice::Auto);
 
     // Load lesson name mapping if provided
-    let lesson_names: Option<std::collections::HashMap<u32, String>> = if let Some(ref mapping_file) = opt.mapping {
-        load_lesson_mapping(mapping_file).ok()
-    } else {
-        None
-    };
+    let lesson_names: Option<std::collections::HashMap<u32, String>> =
+        if let Some(ref mapping_file) = opt.mapping {
+            load_lesson_mapping(mapping_file).ok()
+        } else {
+            None
+        };
 
     loop {
         if let Some(state) = opt.read_state() {
@@ -137,28 +139,18 @@ fn main() {
             let bar = opt.format_bar(resonance);
             let color = Opt::color_for_resonance(resonance);
 
-            // Color and print the line
-            if let Err(_) = stdout.set_color(ColorSpec::new().set_fg(Some(color))) {
-                // Fallback if colors not supported
-                println!(
-                    "[{}] Resonance: {:5.2}% {} ({:.2}m)",
-                    lesson_display, resonance, bar, state.magnitude
-                );
-            } else {
-                println!(
-                    "[{}] Resonance: {:5.2}% {} ({:.2}m)",
-                    lesson_display, resonance, bar, state.magnitude
-                );
-                let _ = stdout.set_color(&ColorSpec::new());
-            }
+            // Color and print the line. Without color support it prints plain.
+            let _ = stdout.set_color(ColorSpec::new().set_fg(Some(color)));
+            println!(
+                "[{}] Resonance: {:5.2}% {} ({:.2}m)",
+                lesson_display, resonance, bar, state.magnitude
+            );
+            let _ = stdout.reset();
         } else {
             // No state available
-            if let Err(_) = stdout.set_color(ColorSpec::new().set_fg(Some(Color::Blue))) {
-                println!("[--] Waiting for state... ");
-            } else {
-                println!("[--] Waiting for state... ");
-                let _ = stdout.set_color(&ColorSpec::new());
-            }
+            let _ = stdout.set_color(ColorSpec::new().set_fg(Some(Color::Blue)));
+            println!("[--] Waiting for state... ");
+            let _ = stdout.reset();
         }
 
         std::thread::sleep(Duration::from_millis(opt.interval));

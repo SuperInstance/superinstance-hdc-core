@@ -8,21 +8,17 @@
 //! inputs against SRAM-stored lesson fingerprints. It uses the fastest possible
 //! hardware operations:
 //!
-//! - **Bloom Filter Check**: O(1) probabilistic pre-filter (definitely reject if false)
+//! - **Bloom Filter Check**: O(1) pre-filter for exact matches (threshold 0)
 //! - **XOR + POPCNT**: Single-cycle Hamming distance on modern CPUs
 //!
-//! ## Performance Characteristics
+//! ## Performance
 //!
-//! | Operation | Latency | Throughput |
-//! |-----------|---------|------------|
-//! | Bloom check | 1-3 cycles | High |
-//! | XOR + POPCNT | 1 cycle | Very High |
-//! | Full scan (1024 lessons) | ~1024 cycles | ~10M ops/sec |
+//! A scan is linear in the number of records. See the README for measurements.
 //!
 //! ## Usage
 //!
-//! ```rust
-//! use superinstance_hdc_core::{judge, fingerprint, SramImage};
+//! ```rust,no_run
+//! use superinstance_hdc_core::{judge, SramImage};
 //!
 //! // Judge a single input
 //! let sram = SramImage::load_from_file("logic.sram").unwrap();
@@ -60,8 +56,8 @@ pub fn hamming_distance_portable(a: u64, b: u64) -> u32 {
 ///
 /// This is the main entry point for the judgment system. It:
 ///
-/// 1. **Fast path**: Checks the Bloom filter first (O(1), probabilistic)
-///    - If Bloom says "no", return None immediately
+/// 1. **Fast path**: with `threshold` 0, checks the Bloom filter first
+///    (O(1), probabilistic). If Bloom says "no", return None immediately
 /// 2. **Slow path**: Scans all SRAM records using XOR + POPCNT
 ///    - For each record, compute Hamming distance
 ///    - If distance <= threshold, return the lesson ID
@@ -80,7 +76,7 @@ pub fn hamming_distance_portable(a: u64, b: u64) -> u32 {
 ///
 /// # Example
 ///
-/// ```
+/// ```no_run
 /// use superinstance_hdc_core::{judge, SramImage, DEFAULT_THRESHOLD};
 ///
 /// let sram = SramImage::load_from_file("logic.sram").unwrap();
@@ -100,13 +96,7 @@ pub fn judge(sram: &SramImage, input: &str, seed: u64, threshold: u32) -> Option
     // Step 1: Fingerprint the input
     let input_hash = fingerprint(input, seed);
 
-    // Step 2: Fast path via Bloom filter
-    if !sram.bloom_contains(input_hash) {
-        // Definitely not a match - Bloom says so with 100% certainty
-        return None;
-    }
-
-    // Step 3: Slow path - full scan with XOR + POPCNT
+    // Step 2: Bloom filter (exact matches only), then XOR + POPCNT scan
     sram.judge(input_hash, threshold)
 }
 
@@ -121,25 +111,15 @@ pub fn judge_with_fingerprint(
     input_hash: u64,
     threshold: u32,
 ) -> Option<LessonId> {
-    // Fast path: Bloom check
-    if !sram.bloom_contains(input_hash) {
-        return None;
-    }
-
-    // Slow path: full scan
     sram.judge(input_hash, threshold)
 }
 
 /// Batch judge multiple inputs against an SRAM image.
 ///
-/// Returns a vector of (input, Option<LessonId>) pairs.
+/// Returns a vector of (input, `Option<LessonId>`) pairs.
 /// This can be more efficient than calling judge() repeatedly
 /// when the inputs share the same seed and threshold.
-pub fn judge_batch(
-    sram: &SramImage,
-    inputs: &[(&str, u64, u32)],
-) -> Vec<Option<LessonId>>
-{
+pub fn judge_batch(sram: &SramImage, inputs: &[(&str, u64, u32)]) -> Vec<Option<LessonId>> {
     inputs
         .iter()
         .map(|(input, seed, threshold)| judge(sram, input, *seed, *threshold))
@@ -168,6 +148,7 @@ impl Judgment {
     /// Get the confidence (1.0 = perfect match, 0.0 = max distance).
     pub fn confidence(&self, max_threshold: u32) -> f64 {
         match self.distance {
+            Some(0) => 1.0,
             Some(d) if d <= max_threshold => 1.0 - (d as f64 / max_threshold as f64),
             _ => 0.0,
         }
@@ -175,16 +156,12 @@ impl Judgment {
 }
 
 /// Judge with detailed result information.
-pub fn judge_detailed(
-    sram: &SramImage,
-    input: &str,
-    seed: u64,
-    threshold: u32,
-) -> Judgment {
+pub fn judge_detailed(sram: &SramImage, input: &str, seed: u64, threshold: u32) -> Judgment {
     let input_hash = fingerprint(input, seed);
     let bloom_passed = sram.bloom_contains(input_hash);
 
-    if !bloom_passed {
+    // The filter only knows exact fingerprints (see `SramImage::judge`).
+    if !bloom_passed && threshold == 0 {
         return Judgment {
             lesson_id: None,
             input_hash,
@@ -224,14 +201,14 @@ pub fn judge_detailed(
         },
         input_hash,
         distance: Some(closest_distance),
-        bloom_passed: true,
+        bloom_passed,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sram::{SramImageBuilder, SramRecord};
+    use crate::sram::SramImageBuilder;
     use tempfile::NamedTempFile;
 
     #[test]
@@ -260,7 +237,7 @@ mod tests {
     #[test]
     fn test_judge_exact_match() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         let fp = fingerprint("test answer", 0xDEAD);
         builder = builder.canary(fp).add_record(fp, 42);
@@ -277,7 +254,7 @@ mod tests {
     #[test]
     fn test_judge_fuzzy_match() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         // Insert with seed 0xDEAD
         let fp = fingerprint("correct answer", 0xDEAD);
@@ -287,10 +264,10 @@ mod tests {
         image.save_to_file(temp_file.path()).unwrap();
 
         let loaded = SramImage::load_from_file(temp_file.path()).unwrap();
-        
+
         // Same text should match with threshold 0
         assert_eq!(judge(&loaded, "correct answer", 0xDEAD, 0), Some(1));
-        
+
         // Different text won't match (unless very unlucky with hash)
         let result = judge(&loaded, "wrong answer", 0xDEAD, 0);
         assert_eq!(result, None, "Wrong answer should not match");
@@ -299,34 +276,38 @@ mod tests {
     #[test]
     fn test_judge_bloom_reject() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
-        builder = builder.canary(0xDEAD).add_record(0x1111, 1).add_record(0x2222, 2);
+        builder = builder
+            .canary(0xDEAD)
+            .add_record(0x1111, 1)
+            .add_record(0x2222, 2);
 
         let image = builder.build().unwrap();
         image.save_to_file(temp_file.path()).unwrap();
 
         let loaded = SramImage::load_from_file(temp_file.path()).unwrap();
 
-        // A completely unrelated input should be rejected by Bloom
-        // with very high probability
-        let result = judge(&loaded, "unrelated text that definitely won't match", 0xDEAD, 64);
-        
-        // Should be None due to Bloom filter rejection
+        // An unrelated input, exact matching: rejected
+        let result = judge(
+            &loaded,
+            "unrelated text that definitely won't match",
+            0xDEAD,
+            0,
+        );
+
+        // Should be None
         assert_eq!(result, None, "Unrelated text should not match");
     }
 
     #[test]
     fn test_judge_batch() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         let fp1 = fingerprint("answer 1", 0xDEAD);
         let fp2 = fingerprint("answer 2", 0xDEAD);
-        builder = builder
-            .canary(fp1)
-            .add_record(fp1, 1)
-            .add_record(fp2, 2);
+        builder = builder.canary(fp1).add_record(fp1, 1).add_record(fp2, 2);
 
         let image = builder.build().unwrap();
         image.save_to_file(temp_file.path()).unwrap();
@@ -349,7 +330,7 @@ mod tests {
     #[test]
     fn test_judgment_detailed() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         let fp = fingerprint("test", 0xDEAD);
         builder = builder.canary(fp).add_record(fp, 1);
@@ -374,14 +355,14 @@ mod tests {
             distance: Some(3),
             bloom_passed: true,
         };
-        
+
         assert!((judgment.confidence(5) - 0.4).abs() < 0.01);
     }
 
     #[test]
     fn test_threshold_validation() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         builder = builder.canary(0xDEAD).add_record(0x1111, 1);
 

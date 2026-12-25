@@ -15,6 +15,14 @@ use structopt::StructOpt;
 use superinstance_hdc_core::{judge, judge_detailed, SramImage};
 
 /// CLI for judging student input against SRAM image
+/// A seed in decimal, or in hex with a `0x` prefix.
+fn parse_seed(s: &str) -> std::result::Result<u64, std::num::ParseIntError> {
+    match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16),
+        None => s.parse(),
+    }
+}
+
 #[derive(Debug, StructOpt)]
 #[structopt(
     name = "judge",
@@ -27,7 +35,7 @@ struct Opt {
     sram: String,
 
     /// Seed for fingerprint generation
-    #[structopt(short = "S", long = "seed", default_value = "0xDEADBEEF")]
+    #[structopt(short = "S", long = "seed", default_value = "0xDEADBEEF", parse(try_from_str = parse_seed))]
     seed: u64,
 
     /// Hamming distance threshold for fuzzy matching
@@ -85,8 +93,8 @@ fn main() {
     }
 
     if opt.verbose {
-        let display_len = input.len().min(50);
-        println!("Judging input: {}...", &input[..display_len]);
+        let shown: String = input.chars().take(50).collect();
+        println!("Judging input: {shown}...");
     }
 
     // Perform judgment
@@ -98,8 +106,7 @@ fn main() {
 
         if let Some(distance) = judgment.distance {
             println!("Closest distance: {}", distance);
-            let confidence = 1.0 - (distance as f64 / opt.threshold as f64);
-            println!("Confidence: {:.2}", confidence);
+            println!("Confidence: {:.2}", judgment.confidence(opt.threshold));
         }
 
         match judgment.lesson_id {

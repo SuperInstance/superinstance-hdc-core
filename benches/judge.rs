@@ -1,6 +1,6 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion, BenchmarkId};
-use superinstance_hdc_core::{SramImageBuilder, judge};
+use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
 use superinstance_hdc_core::fingerprint::fingerprint;
+use superinstance_hdc_core::{judge, SramImageBuilder};
 
 fn create_test_sram(num_records: usize) -> superinstance_hdc_core::SramImage {
     let mut builder = SramImageBuilder::new();
@@ -13,27 +13,23 @@ fn create_test_sram(num_records: usize) -> superinstance_hdc_core::SramImage {
 
 fn bench_judge(c: &mut Criterion) {
     let mut group = c.benchmark_group("judge");
-    
+
     for size in [100, 1000, 10000].iter() {
         let sram = create_test_sram(*size);
         let query = "record_50";
-        
-        group.bench_with_input(
-            BenchmarkId::new("single", size),
-            size,
-            |b, _| {
-                b.iter(|| {
-                    let _ = judge(
-                        black_box(&sram), 
-                        black_box(query), 
-                        black_box(0xDEAD), 
-                        black_box(10)
-                    );
-                });
-            }
-        );
+
+        group.bench_with_input(BenchmarkId::new("single", size), size, |b, _| {
+            b.iter(|| {
+                let _ = judge(
+                    black_box(&sram),
+                    black_box(query),
+                    black_box(0xDEAD),
+                    black_box(10),
+                );
+            });
+        });
     }
-    
+
     group.finish();
 }
 

@@ -2,29 +2,35 @@
 
 Hyperdimensional Computing Core for bit-level agent cognition.
 
-**Performance baseline:** MurmurHash3 at ~3GB/s, XOR+POPCNT at 1 cycle, Bloom filter at O(1). Combined throughput on AVX-512: ~50M comparisons/sec.
+**Performance baseline:** MurmurHash3 at ~5 GB/s, about 0.8 billion scalar comparisons/sec, 4 to 8 billion with AVX-512. One core of a 2.1 GHz Xeon cloud VM. See [Performance](#performance).
 
 ## Overview
 
-This crate provides tools for building memory-mapped SRAM images of repository "lessons" — encoded as 64-bit fingerprints that can be matched against student inputs using hardware-level XOR + POPCNT operations.
+This crate provides tools for building SRAM image files of repository "lessons" — encoded as 64-bit fingerprints that can be matched against student inputs using hardware-level XOR + POPCNT operations.
 
 ## What's New
 
+### v0.3.0 — It compiles
+
+- **Needs Rust 1.89** or newer, for the stable AVX-512 intrinsics. The CPU check happens at run time, so no build flags are needed.
+- Hypervector bundling is now a real bit-by-bit majority. Sequence encoding now cares about order at every position. Vectors from `from_text`, `bundle_words` and `permute_sequence` differ from earlier code.
+- `judge` with a threshold above 0 now finds near matches. See `CHANGELOG.md`.
+
 ### v0.2.0 — AVX-512 + Python + FLUX-C Bridge
 
-- **SIMD batch comparison** (`simd` module) — AVX-512-ready batch operations for 50x throughput improvement
+- **SIMD batch comparison** (`simd` module) — AVX-512 batch operations
 - **Python bindings** (`python/` directory) — PyO3 module exposing all HDC primitives to Python
 - **FLUX-C bridge examples** — Shows how HDC compiles to FLUX-C opcodes for certified bare-metal execution
 - **Criterion benchmarks** — `benches/` with performance regression tracking
 
 ## Key Concepts
 
-- **Bit-Fingerprinting**: MurmurHash3 → 64-bit fingerprints for concept lookup (10x faster than SHA-256)
-- **Bloom Filters**: First-pass fuzzy matching before expensive operations — O(1), configurable FPR
-- **XOR + POPCNT**: Hardware-level Hamming distance judgment (1 cycle on x86_64, POPCNT instruction)
+- **Bit-Fingerprinting**: MurmurHash3 → 64-bit fingerprints for concept lookup. Same word, same bits. Synonyms are unrelated.
+- **Bloom Filters**: First-pass exact matching before expensive operations — O(1), configurable FPR
+- **XOR + POPCNT**: Hamming distance judgment. Build with `-C target-cpu=native` to get the POPCNT instruction; the default x86_64 build does not use it.
 - **Hyperdimensional Vectors**: 1024-bit concept masks built from bundled atomic fingerprints
-- **Cache-Line Alignment**: 64-byte aligned SRAM records for zero-latency L1 cache access
-- **SIMD Batch Compare**: Process 8-16 fingerprints per AVX-512 instruction
+- **Cache-Line Alignment**: 64-byte SRAM records, one per cache line
+- **SIMD Batch Compare**: Process 8 fingerprints per AVX-512 instruction (`AutoBatch`, or `SimdMode::Avx512`)
 
 ## Architecture
 
@@ -34,23 +40,25 @@ superinstance-hdc-core/
 │   ├── lib.rs          # Main entry point
 │   ├── fingerprint.rs  # MurmurHash3 → 64-bit fingerprints
 │   ├── bloom.rs        # Bloom filter for fast fuzzy matching
-│   ├── sram.rs         # 64-byte aligned SRAM record + mmap loader
+│   ├── sram.rs         # 64-byte aligned SRAM record + file loader
 │   ├── hdc.rs          # 1024-bit hypervector operations
 │   ├── judge.rs        # XOR-POPCNT hardware-level judgment
-│   └── simd.rs         # AVX-512 batch comparison (NEW)
+│   ├── simd.rs         # Batch comparison
+│   ├── simd_avx512.rs  # AVX-512 kernels
+│   └── auto.rs         # Picks a kernel at run time
 ├── python/
 │   ├── Cargo.toml      # PyO3 extension build
-│   └── src/
-│       └── lib.rs      # Python module (pip installable)
+│   ├── src/
+│   │   └── lib.rs      # Python module (pip installable)
 │   └── examples/
 │       └── quickstart.py
 ├── benches/
 │   ├── fingerprint.rs  # Criterion.rs benchmarks
-│   ├── judge.rs
-│   └── simd.rs
+│   └── judge.rs
 ├── examples/
 │   ├── quickstart.rs    # Basic usage
-│   └── flux_c_bridge.rs # FLUX-C integration (NEW)
+│   ├── flux_c_bridge.rs # FLUX-C integration
+│   └── speed.rs         # The numbers below
 └── .github/
     └── workflows/
         └── ci.yml       # Build + test + bench
@@ -62,7 +70,7 @@ superinstance-hdc-core/
 
 ```toml
 [dependencies]
-superinstance-hdc-core = "0.2.0"
+superinstance-hdc-core = { git = "https://github.com/SuperInstance/superinstance-hdc-core" }
 ```
 
 ### Python
@@ -82,7 +90,7 @@ fp = hdc.fingerprint("hello", 0xDEAD)
 ### Rust — SIMD Batch Compare
 
 ```rust
-use superinstance_hdc_core::{simd::SimdBatch, fingerprint};
+use superinstance_hdc_core::{fingerprint, AutoBatch};
 
 // Load 1000 fingerprints
 let records: Vec<u64> = (0..1000)
@@ -90,10 +98,10 @@ let records: Vec<u64> = (0..1000)
     .collect();
 
 // Batch judge
-let batch = SimdBatch::new(records);
+let batch = AutoBatch::new(records);
 let query = fingerprint("concept_50", 0xDEAD);
-let matches = batch.compare_against(query, threshold=5);
-// ^ This compiles to AVX-512 VPXORQ + VPOPCNTQ on supported CPUs
+let matches = batch.compare(query, 5); // threshold: 5 bits
+// Uses AVX-512 VPXORQ + VPOPCNTQ if the CPU has them
 ```
 
 ### Python — Quickstart
@@ -101,71 +109,77 @@ let matches = batch.compare_against(query, threshold=5);
 ```python
 import superinstance_hdc_py as hdc
 
-# Fingerprint (10x faster than SHA)
+# Fingerprint
 fp = hdc.fingerprint("hello world", 0xDEADBEEF)
 
 # Hypervector (1024-bit concept mask)
 hv = hdc.hypervector_from_text("agent capability", 0xDEAD)
 
-# Batch judge (AVX-512 ready)
+# Batch judge (scalar; the Python module does not call the AVX-512 path yet)
 records = [hdc.fingerprint(f"concept_{i}", 0xDEAD) for i in range(100)]
 matches = hdc.batch_judge_py([fp], records, threshold=5)
 ```
 
 ### FLUX-C Bridge
 
-```rust
-use superinstance_hdc_core::examples::flux_c_bridge;
-
-// Compile HDC judgment to FLUX-C opcodes
-let result = flux_c_constraint_check(&sram, "agent_claim", SEED, THRESHOLD);
-// Maps to: LOAD.SRAM → HASH → JUDGE → JNZ
+```bash
+cargo run --example flux_c_bridge
 ```
 
-See `examples/flux_c_bridge.rs` for full FLUX-C opcode mappings.
+The example defines `flux_c_constraint_check(&sram, claim, seed, threshold)`. In FLUX-C terms: `LOAD.SRAM → HASH → JUDGE → JNZ`.
+
+See `examples/flux_c_bridge.rs` for full FLUX-C opcode mappings. This crate does not emit FLUX-C.
 
 ## Performance
 
-| Operation | Scalar | AVX-512 | Speedup |
-|-----------|--------|---------|---------|
-| Fingerprint (Murmur3) | 3 GB/s | — | — |
-| Single judge (XOR+POPCNT) | ~1M ops/s | — | — |
-| Batch judge (1000 records) | ~1M ops/s | ~50M ops/s | **50x** |
-| Bloom check | O(1) | — | — |
+Measured with `cargo run --release --example speed`, rustc 1.97.0, one thread, on a 2-vCPU cloud VM (Intel Xeon @ 2.10GHz, AVX-512 VPOPCNTDQ). Best of 7, ranges over three runs. A shared VM is noisy, so run it on your own machine.
 
-Benchmarked on Ryzen AI 9 HX 370 (AVX-512). See `benches/` to run your own.
+| Operation | Result |
+|-----------|--------|
+| Fingerprint, 16 bytes | 8 ns |
+| Fingerprint, 1 KB or 1 MB | 5.0–5.3 GB/s |
+| Batch, 1,000 records, scalar | 0.78–0.79 billion comparisons/s |
+| Batch, 1,000 records, AVX-512 | 7.5–8.7 billion comparisons/s |
+| Batch, 100,000 records, scalar | 0.79 billion comparisons/s |
+| Batch, 100,000 records, AVX-512 | 4.0–4.3 billion comparisons/s |
+| Bloom check, 1,000 entries | 18 ns |
+| `judge`, 1,000 records, no match, threshold 5 | 2.2–2.3 µs |
+
+"Scalar" is the default build. With `-C target-cpu=native` (one earlier run) scalar reached 0.9–1.5 billion/s, so the AVX-512 gain shrinks to about 3.5–5x.
+
+The Bloom filter's false-positive rate is checked against the formula in `tests/bloom.rs`.
 
 ## Safety Certification Relevance
 
-HDC operations map cleanly to formally verifiable FLUX-C opcodes:
+HDC operations are small and map onto FLUX-C opcodes:
 
-| HDC Operation | FLUX-C Opcode | WCET (cycles) |
-|---------------|---------------|---------------|
-| MurmurHash3 | XOR, ROT, MUL | ~20 |
-| XOR+POPCNT | XOR, POPCNT | **1** |
-| Bloom check | AND, SHIFT, TEST | **3-5** |
-| Batch compare | VPXORQ, VPOPCNTQ | **1 per 8 lanes** |
+| HDC Operation | FLUX-C Opcode |
+|---------------|---------------|
+| MurmurHash3 | XOR, ROT, MUL |
+| XOR+POPCNT | XOR, POPCNT |
+| Bloom check | AND, SHIFT, TEST |
+| Batch compare | VPXORQ, VPOPCNTQ |
 
-This predictability makes HDC suitable for ASIL-D / DAL-A certification paths.
+No worst-case execution time has been measured, and nothing here has been assessed for ASIL-D or DAL-A.
 
 ## CLI Usage
 
 ### Bake Lessons to SRAM
 
 ```bash
-cargo run --bin bake -- lessons/ --output logic.sram
+cargo run --bin bake -- --dir lessons/ --output logic.sram
 ```
 
 ### Judge Against SRAM
 
 ```bash
-cargo run --bin judge -- logic.sram "student answer" --threshold 5
+cargo run --bin judge -- "student answer" --sram logic.sram --threshold 5
 ```
 
 ## Testing
 
 ```bash
-cargo test                    # Unit tests
+cargo test                    # Unit and integration tests
 cargo bench                   # Criterion benchmarks
 cd python && maturin develop  # Build Python extension
 ```
@@ -177,5 +191,5 @@ MIT — See LICENSE file.
 ## Fleet Context
 
 Part of the Cocapn Fleet. Built for FLUX-certified agent cognition.
-CPU breakthrough (FM, 2026-05-03): AVX-512 constraint checking beats GPU by 5.5x.
+CPU breakthrough (FM, 2026-05-03): AVX-512 constraint checking beats GPU by 5.5x. (Reported there; not measured in this repository.)
 This crate brings that same hardware advantage to hyperdimensional computing.

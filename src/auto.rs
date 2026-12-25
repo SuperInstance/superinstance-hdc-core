@@ -1,18 +1,20 @@
 //! # Auto-Detect SIMD Module
 //!
 //! Picks the fastest available implementation at runtime:
-//! - AVX-512 BITALG (1 cycle per 8 lanes) on Zen 4 / Ryzen AI 9
+//! - AVX-512 VPOPCNTDQ on Zen 4 / Ryzen AI 9
 //! - Scalar fallback (portable, works everywhere)
 //!
 //! Usage:
 //! ```rust
 //! use superinstance_hdc_core::auto::AutoBatch;
 //!
-//! let batch = AutoBatch::new(records);
+//! let batch = AutoBatch::new(vec![0x1111, 0x2222]);
+//! let (query, threshold) = (0x1111, 5);
 //! let matches = batch.compare(query, threshold); // AVX-512 if available
+//! assert_eq!(matches[0].index, 0);
 //! ```
 
-use crate::simd::{SimdBatch, BatchResult};
+use crate::simd::{compare_scalar, BatchResult};
 use crate::simd_avx512;
 
 /// Runtime-dispatched batch comparison.
@@ -28,7 +30,7 @@ impl AutoBatch {
     pub fn new(records: Vec<u64>) -> Self {
         Self {
             records,
-            has_avx512: simd_avx512::has_avx512_bitalg(),
+            has_avx512: simd_avx512::has_avx512_vpopcntdq(),
         }
     }
 
@@ -37,8 +39,7 @@ impl AutoBatch {
         if self.has_avx512 {
             simd_avx512::batch_compare_avx512(&self.records, query, threshold)
         } else {
-            let batch = SimdBatch::new(self.records.clone());
-            batch.compare_against(query, threshold)
+            compare_scalar(&self.records, query, threshold)
         }
     }
 }
@@ -54,10 +55,10 @@ mod tests {
             .map(|i| fingerprint(&format!("record_{}", i), 0xDEAD))
             .collect();
         let query = fingerprint("record_50", 0xDEAD);
-        
+
         let batch = AutoBatch::new(records);
         let matches = batch.compare(query, 0);
-        
+
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].index, 50);
         assert_eq!(matches[0].distance, 0);
