@@ -14,11 +14,7 @@ use std::path::PathBuf;
 use std::process;
 use structopt::StructOpt;
 
-use superinstance_hdc_core::{
-    fingerprint,
-    sram::SramImageBuilder,
-    Error, Result,
-};
+use superinstance_hdc_core::{fingerprint, sram::SramImageBuilder, Error, Result};
 
 /// CLI for baking lessons into SRAM image
 #[derive(Debug, StructOpt)]
@@ -78,10 +74,7 @@ fn find_lesson_files(dir: &PathBuf) -> Result<Vec<PathBuf>> {
 
 fn extract_lesson_id(path: &PathBuf) -> u32 {
     // Extract lesson ID from filename (e.g., "lesson_001.txt" -> 1)
-    let filename = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("0");
+    let filename = path.file_stem().and_then(|s| s.to_str()).unwrap_or("0");
 
     // Try to extract numeric suffix
     let numeric_part = filename

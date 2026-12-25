@@ -135,11 +135,7 @@ pub fn judge_with_fingerprint(
 /// Returns a vector of (input, Option<LessonId>) pairs.
 /// This can be more efficient than calling judge() repeatedly
 /// when the inputs share the same seed and threshold.
-pub fn judge_batch(
-    sram: &SramImage,
-    inputs: &[(&str, u64, u32)],
-) -> Vec<Option<LessonId>>
-{
+pub fn judge_batch(sram: &SramImage, inputs: &[(&str, u64, u32)]) -> Vec<Option<LessonId>> {
     inputs
         .iter()
         .map(|(input, seed, threshold)| judge(sram, input, *seed, *threshold))
@@ -175,12 +171,7 @@ impl Judgment {
 }
 
 /// Judge with detailed result information.
-pub fn judge_detailed(
-    sram: &SramImage,
-    input: &str,
-    seed: u64,
-    threshold: u32,
-) -> Judgment {
+pub fn judge_detailed(sram: &SramImage, input: &str, seed: u64, threshold: u32) -> Judgment {
     let input_hash = fingerprint(input, seed);
     let bloom_passed = sram.bloom_contains(input_hash);
 
@@ -260,7 +251,7 @@ mod tests {
     #[test]
     fn test_judge_exact_match() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         let fp = fingerprint("test answer", 0xDEAD);
         builder = builder.canary(fp).add_record(fp, 42);
@@ -277,7 +268,7 @@ mod tests {
     #[test]
     fn test_judge_fuzzy_match() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         // Insert with seed 0xDEAD
         let fp = fingerprint("correct answer", 0xDEAD);
@@ -287,10 +278,10 @@ mod tests {
         image.save_to_file(temp_file.path()).unwrap();
 
         let loaded = SramImage::load_from_file(temp_file.path()).unwrap();
-        
+
         // Same text should match with threshold 0
         assert_eq!(judge(&loaded, "correct answer", 0xDEAD, 0), Some(1));
-        
+
         // Different text won't match (unless very unlucky with hash)
         let result = judge(&loaded, "wrong answer", 0xDEAD, 0);
         assert_eq!(result, None, "Wrong answer should not match");
@@ -299,9 +290,12 @@ mod tests {
     #[test]
     fn test_judge_bloom_reject() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
-        builder = builder.canary(0xDEAD).add_record(0x1111, 1).add_record(0x2222, 2);
+        builder = builder
+            .canary(0xDEAD)
+            .add_record(0x1111, 1)
+            .add_record(0x2222, 2);
 
         let image = builder.build().unwrap();
         image.save_to_file(temp_file.path()).unwrap();
@@ -310,8 +304,13 @@ mod tests {
 
         // A completely unrelated input should be rejected by Bloom
         // with very high probability
-        let result = judge(&loaded, "unrelated text that definitely won't match", 0xDEAD, 64);
-        
+        let result = judge(
+            &loaded,
+            "unrelated text that definitely won't match",
+            0xDEAD,
+            64,
+        );
+
         // Should be None due to Bloom filter rejection
         assert_eq!(result, None, "Unrelated text should not match");
     }
@@ -319,14 +318,11 @@ mod tests {
     #[test]
     fn test_judge_batch() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         let fp1 = fingerprint("answer 1", 0xDEAD);
         let fp2 = fingerprint("answer 2", 0xDEAD);
-        builder = builder
-            .canary(fp1)
-            .add_record(fp1, 1)
-            .add_record(fp2, 2);
+        builder = builder.canary(fp1).add_record(fp1, 1).add_record(fp2, 2);
 
         let image = builder.build().unwrap();
         image.save_to_file(temp_file.path()).unwrap();
@@ -349,7 +345,7 @@ mod tests {
     #[test]
     fn test_judgment_detailed() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         let fp = fingerprint("test", 0xDEAD);
         builder = builder.canary(fp).add_record(fp, 1);
@@ -374,14 +370,14 @@ mod tests {
             distance: Some(3),
             bloom_passed: true,
         };
-        
+
         assert!((judgment.confidence(5) - 0.4).abs() < 0.01);
     }
 
     #[test]
     fn test_threshold_validation() {
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         let mut builder = SramImageBuilder::new();
         builder = builder.canary(0xDEAD).add_record(0x1111, 1);
 

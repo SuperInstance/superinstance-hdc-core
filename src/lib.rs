@@ -34,23 +34,23 @@
 //! let result = judge(&sram, "your input here", 0xDEADBEEF, 10);
 //! ```
 
-pub mod fingerprint;
+pub mod auto;
 pub mod bloom;
-pub mod sram;
+pub mod fingerprint;
 pub mod hdc;
 pub mod judge;
-pub mod simd_avx512;
-pub mod auto;
 pub mod simd;
+pub mod simd_avx512;
+pub mod sram;
 
-pub use fingerprint::fingerprint;
-pub use bloom::BloomFilter;
-pub use sram::{SramImage, SramRecord, SramImageBuilder};
-pub use hdc::{HyperVector, permute_sequence, bundle_words};
-pub use judge::{judge, judge_detailed, judge_batch, DEFAULT_THRESHOLD, MAX_THRESHOLD, Judgment};
-pub use simd::{SimdBatch, SimdMode, BatchResult, batch_judge, batch_judge_multi};
-pub use simd_avx512::{has_avx512_bitalg, batch_compare_avx512};
 pub use auto::AutoBatch;
+pub use bloom::BloomFilter;
+pub use fingerprint::fingerprint;
+pub use hdc::{bundle_words, permute_sequence, HyperVector};
+pub use judge::{judge, judge_batch, judge_detailed, Judgment, DEFAULT_THRESHOLD, MAX_THRESHOLD};
+pub use simd::{batch_judge, batch_judge_multi, BatchResult, SimdBatch, SimdMode};
+pub use simd_avx512::{batch_compare_avx512, has_avx512_bitalg};
+pub use sram::{SramImage, SramImageBuilder, SramRecord};
 
 /// Lesson ID type alias for clarity
 pub type LessonId = u32;
@@ -109,7 +109,10 @@ mod tests {
         // This is correct HDC behavior. Use from_seed for random vectors.
         let hv = HyperVector::from_seed(0xDEADBEEF);
         let density = hv.bit_density();
-        assert!(density > 0.3 && density < 0.7, "from_seed should produce ~50% dense vector");
+        assert!(
+            density > 0.3 && density < 0.7,
+            "from_seed should produce ~50% dense vector"
+        );
     }
 
     #[test]
@@ -135,6 +138,9 @@ mod tests {
         let fp = fingerprint("test", 0xDEAD);
         bloom.insert(fp);
         assert!(bloom.contains(fp), "Inserted fingerprint should be found");
-        assert!(!bloom.contains(fp + 1), "Non-inserted fingerprint should not be found (with low FPR)");
+        assert!(
+            !bloom.contains(fp + 1),
+            "Non-inserted fingerprint should not be found (with low FPR)"
+        );
     }
 }

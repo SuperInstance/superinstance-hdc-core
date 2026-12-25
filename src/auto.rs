@@ -12,7 +12,7 @@
 //! let matches = batch.compare(query, threshold); // AVX-512 if available
 //! ```
 
-use crate::simd::{SimdBatch, BatchResult};
+use crate::simd::{BatchResult, SimdBatch};
 use crate::simd_avx512;
 
 /// Runtime-dispatched batch comparison.
@@ -54,10 +54,10 @@ mod tests {
             .map(|i| fingerprint(&format!("record_{}", i), 0xDEAD))
             .collect();
         let query = fingerprint("record_50", 0xDEAD);
-        
+
         let batch = AutoBatch::new(records);
         let matches = batch.compare(query, 0);
-        
+
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].index, 50);
         assert_eq!(matches[0].distance, 0);

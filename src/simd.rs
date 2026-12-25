@@ -86,10 +86,7 @@ impl SimdBatch {
 
     /// Create a batch from text inputs
     pub fn from_texts(texts: &[&str], seed: u64) -> Self {
-        let fingerprints: Vec<u64> = texts
-            .iter()
-            .map(|text| fingerprint(text, seed))
-            .collect();
+        let fingerprints: Vec<u64> = texts.iter().map(|text| fingerprint(text, seed)).collect();
         Self::new(fingerprints)
     }
 
@@ -102,7 +99,7 @@ impl SimdBatch {
             #[cfg(target_arch = "x86_64")]
             SimdMode::Avx512 => self.compare_scalar(query, threshold), // TODO: AVX-512 impl
             #[cfg(target_arch = "x86_64")]
-            SimdMode::Avx2 => self.compare_scalar(query, threshold),   // TODO: AVX2 impl
+            SimdMode::Avx2 => self.compare_scalar(query, threshold), // TODO: AVX2 impl
         }
     }
 
@@ -141,11 +138,7 @@ impl SimdBatch {
 /// - A threshold
 ///
 /// And returns all matches within the threshold.
-pub fn batch_judge(
-    query: u64,
-    records: &[u64],
-    threshold: u32,
-) -> Vec<BatchResult> {
+pub fn batch_judge(query: u64, records: &[u64], threshold: u32) -> Vec<BatchResult> {
     let batch = SimdBatch::new(records.to_vec());
     batch.compare_against(query, threshold)
 }
@@ -187,7 +180,7 @@ mod tests {
             0x0000000000000000,
             0xFFFFFFFFFFFFFFFE, // 1 bit different from first
         ]);
-        
+
         let results = batch.compare_against(0xFFFFFFFFFFFFFFFF, 1);
         assert_eq!(results.len(), 2); // First and third (1 bit off)
     }
@@ -196,7 +189,7 @@ mod tests {
     fn test_batch_from_texts() {
         let batch = SimdBatch::from_texts(&["hello", "world", "hello"], 0xDEAD);
         assert_eq!(batch.len(), 3);
-        
+
         // "hello" should match itself
         let query = fingerprint("hello", 0xDEAD);
         let results = batch.compare_against(query, 0);
@@ -216,7 +209,7 @@ mod tests {
         let records = vec![0x1111, 0x2222, 0x3333];
         let queries = vec![0x1111, 0x9999]; // First matches, second doesn't
         let results = batch_judge_multi(&queries, &records, 0);
-        
+
         assert_eq!(results.len(), 2);
         assert_eq!(results[0].len(), 1); // First query matches 0x1111
         assert_eq!(results[1].len(), 0); // Second query matches nothing

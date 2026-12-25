@@ -115,9 +115,18 @@ mod tests {
     fn test_room_routing() {
         let seed = 0xDEAD;
         let rooms = vec![
-            ("harbor".to_string(), hdc::HyperVector::from_text("blockers bugs p0", seed)),
-            ("forge".to_string(), hdc::HyperVector::from_text("build css design", seed)),
-            ("tide-pool".to_string(), hdc::HyperVector::from_text("research trends zc", seed)),
+            (
+                "harbor".to_string(),
+                hdc::HyperVector::from_text("blockers bugs p0", seed),
+            ),
+            (
+                "forge".to_string(),
+                hdc::HyperVector::from_text("build css design", seed),
+            ),
+            (
+                "tide-pool".to_string(),
+                hdc::HyperVector::from_text("research trends zc", seed),
+            ),
         ];
 
         let tile = tile_to_vector("research", "zc-scholar", "new flux instruction found", seed);
@@ -128,9 +137,10 @@ mod tests {
     #[test]
     fn test_outlier_detection() {
         let seed = 0xDEAD;
-        let good = vec![
-            hdc::HyperVector::from_text("constraint safety formal verification", seed),
-        ];
+        let good = vec![hdc::HyperVector::from_text(
+            "constraint safety formal verification",
+            seed,
+        )];
 
         let tiles = vec![
             tile_to_vector("safety", "zc-scholar", "proving memory safety", seed),

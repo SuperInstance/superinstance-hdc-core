@@ -19,8 +19,7 @@ use superinstance_hdc_core as hdc;
 #[no_mangle]
 pub extern "C" fn wasm_fingerprint(text_ptr: *const u8, text_len: usize, seed: u64) -> u64 {
     let text = unsafe {
-        std::str::from_utf8(std::slice::from_raw_parts(text_ptr, text_len))
-            .unwrap_or("")
+        std::str::from_utf8(std::slice::from_raw_parts(text_ptr, text_len)).unwrap_or("")
     };
     hdc::fingerprint::fingerprint(text, seed)
 }
@@ -41,12 +40,11 @@ pub extern "C" fn wasm_hypervector_from_text(
     seed: u64,
 ) -> *mut u8 {
     let text = unsafe {
-        std::str::from_utf8(std::slice::from_raw_parts(text_ptr, text_len))
-            .unwrap_or("")
+        std::str::from_utf8(std::slice::from_raw_parts(text_ptr, text_len)).unwrap_or("")
     };
     let hv = hdc::HyperVector::from_text(text, seed);
     let bytes = hv.to_raw();
-    
+
     let ptr = unsafe { std::alloc::alloc(std::alloc::Layout::from_size_align(128, 8).unwrap()) };
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, 128);
@@ -67,12 +65,9 @@ pub extern "C" fn wasm_free(ptr: *mut u8) {
 pub extern "C" fn wasm_hypervector_similarity(a_ptr: *const u8, b_ptr: *const u8) -> f64 {
     let a_bytes = unsafe { std::slice::from_raw_parts(a_ptr, 128) };
     let b_bytes = unsafe { std::slice::from_raw_parts(b_ptr, 128) };
-    
-    let a = hdc::HyperVector::from_raw(&a_bytes.try_into().unwrap_or([0u8; 128])
-    );
-    let b = hdc::HyperVector::from_raw(
-        &b_bytes.try_into().unwrap_or([0u8; 128])
-    );
-    
+
+    let a = hdc::HyperVector::from_raw(&a_bytes.try_into().unwrap_or([0u8; 128]));
+    let b = hdc::HyperVector::from_raw(&b_bytes.try_into().unwrap_or([0u8; 128]));
+
     a.similarity(&b)
 }

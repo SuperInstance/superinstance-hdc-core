@@ -55,21 +55,21 @@ unsafe fn compare_8_avx512(
     start_index: usize,
 ) -> Vec<crate::simd::BatchResult> {
     let mut results = Vec::new();
-    
+
     // Load 8 records
     let records_vec = _mm512_loadu_si512(records as *const i32);
-    
+
     // XOR all lanes with query
     let xored = _mm512_xor_epi64(records_vec, query);
-    
+
     // Population count per lane (VPOPCNTDQ)
     let counts = _mm512_popcnt_epi64(xored);
-    
+
     // Compare counts <= threshold
     // Create threshold vector (all lanes = threshold)
     let thresh_vec = _mm512_set1_epi64(threshold as i64);
     let mask = _mm512_cmple_epu64_mask(counts, thresh_vec);
-    
+
     // Extract matching lanes
     if mask != 0 {
         for lane in 0..8 {
@@ -83,7 +83,7 @@ unsafe fn compare_8_avx512(
             }
         }
     }
-    
+
     results
 }
 
@@ -102,7 +102,7 @@ pub fn batch_compare_avx512(
             return unsafe { batch_compare_avx512_inner(records, query, threshold) };
         }
     }
-    
+
     // Fallback to scalar
     let batch = crate::simd::SimdBatch::new(records.to_vec());
     batch.compare_against(query, threshold)
@@ -117,10 +117,10 @@ unsafe fn batch_compare_avx512_inner(
 ) -> Vec<crate::simd::BatchResult> {
     let mut results = Vec::new();
     let len = records.len();
-    
+
     // Broadcast query to all 8 lanes
     let query_vec = _mm512_set1_epi64(query as i64);
-    
+
     // Process chunks of 8
     let chunks = len / 8;
     for i in 0..chunks {
@@ -129,7 +129,7 @@ unsafe fn batch_compare_avx512_inner(
         let chunk_results = compare_8_avx512(ptr, query_vec, threshold, offset);
         results.extend(chunk_results);
     }
-    
+
     // Handle remainder with scalar
     let remainder_start = chunks * 8;
     for i in remainder_start..len {
@@ -142,7 +142,7 @@ unsafe fn batch_compare_avx512_inner(
             });
         }
     }
-    
+
     results
 }
 
@@ -151,20 +151,16 @@ unsafe fn batch_compare_avx512_inner(
 /// Processes an entire 1024-bit hypervector in one instruction pair.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
-pub unsafe fn hypervector_xor_avx512(
-    a: &[u64; 16],
-    b: &[u64; 16],
-    out: &mut [u64; 16],
-) {
+pub unsafe fn hypervector_xor_avx512(a: &[u64; 16], b: &[u64; 16], out: &mut [u64; 16]) {
     // Two ZMM loads cover all 16 words
     let a0 = _mm512_loadu_si512(a.as_ptr() as *const i32);
     let a1 = _mm512_loadu_si512(a.as_ptr().add(8) as *const i32);
     let b0 = _mm512_loadu_si512(b.as_ptr() as *const i32);
     let b1 = _mm512_loadu_si512(b.as_ptr().add(8) as *const i32);
-    
+
     let r0 = _mm512_xor_epi64(a0, b0);
     let r1 = _mm512_xor_epi64(a1, b1);
-    
+
     _mm512_storeu_si512(out.as_mut_ptr() as *mut i32, r0);
     _mm512_storeu_si512(out.as_mut_ptr().add(8) as *mut i32, r1);
 }
@@ -174,25 +170,22 @@ pub unsafe fn hypervector_xor_avx512(
 /// Uses two ZMM POPCNTs + horizontal add.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f,avx512bitalg")]
-pub unsafe fn hypervector_hamming_avx512(
-    a: &[u64; 16],
-    b: &[u64; 16],
-) -> u32 {
+pub unsafe fn hypervector_hamming_avx512(a: &[u64; 16], b: &[u64; 16]) -> u32 {
     let a0 = _mm512_loadu_si512(a.as_ptr() as *const i32);
     let a1 = _mm512_loadu_si512(a.as_ptr().add(8) as *const i32);
     let b0 = _mm512_loadu_si512(b.as_ptr() as *const i32);
     let b1 = _mm512_loadu_si512(b.as_ptr().add(8) as *const i32);
-    
+
     let x0 = _mm512_xor_epi64(a0, b0);
     let x1 = _mm512_xor_epi64(a1, b1);
-    
+
     let c0 = _mm512_popcnt_epi64(x0);
     let c1 = _mm512_popcnt_epi64(x1);
-    
+
     // Horizontal sum: reduce 8 lanes to scalar
     let sum0 = _mm512_reduce_add_epi64(c0) as u32;
     let sum1 = _mm512_reduce_add_epi64(c1) as u32;
-    
+
     sum0 + sum1
 }
 
@@ -211,12 +204,12 @@ mod tests {
         let a: [u64; 16] = [0xDEADBEEF; 16];
         let b: [u64; 16] = [0x12345678; 16];
         let mut out = [0u64; 16];
-        
+
         #[cfg(target_arch = "x86_64")]
         unsafe {
             if has_avx512_bitalg() {
                 hypervector_xor_avx512(&a, &b, &mut out);
-                
+
                 // Verify against scalar
                 for i in 0..16 {
                     assert_eq!(out[i], a[i] ^ b[i], "Lane {} mismatch", i);
@@ -230,11 +223,11 @@ mod tests {
         let records: Vec<u64> = (0..100).map(|i| i * 0x1111).collect();
         let query = 0x2222;
         let threshold = 10;
-        
+
         let avx_results = batch_compare_avx512(&records, query, threshold);
         let scalar = crate::simd::SimdBatch::new(records);
         let scalar_results = scalar.compare_against(query, threshold);
-        
+
         assert_eq!(avx_results.len(), scalar_results.len());
         for (a, s) in avx_results.iter().zip(scalar_results.iter()) {
             assert_eq!(a.index, s.index);

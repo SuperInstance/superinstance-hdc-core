@@ -107,7 +107,7 @@ pub fn check_capability_subset(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hdc::{SramImageBuilder, HyperVector};
+    use hdc::{HyperVector, SramImageBuilder};
 
     #[test]
     fn test_flux_c_constraint_check() {
@@ -116,8 +116,7 @@ mod tests {
         builder = builder.canary(fp).add_record(fp, 42);
         let sram = builder.build().unwrap();
 
-        let result = flux_c_constraint_check(&sram, "unsafe_alloc", 0xDEAD, 0
-);
+        let result = flux_c_constraint_check(&sram, "unsafe_alloc", 0xDEAD, 0);
         assert_eq!(result, Some(42));
     }
 
@@ -140,12 +139,9 @@ mod tests {
 
     #[test]
     fn test_capability_mask() {
-        let required = capability_to_hypervector(
-            &["read", "write", "execute"], 0xDEAD);
-        let agent = capability_to_hypervector(
-            &["read", "write", "execute", "admin"], 0xDEAD);
-        let limited = capability_to_hypervector(
-            &["read"], 0xDEAD);
+        let required = capability_to_hypervector(&["read", "write", "execute"], 0xDEAD);
+        let agent = capability_to_hypervector(&["read", "write", "execute", "admin"], 0xDEAD);
+        let limited = capability_to_hypervector(&["read"], 0xDEAD);
 
         assert!(check_capability_subset(&required, &agent, 0.9));
         assert!(!check_capability_subset(&required, &limited, 0.9));

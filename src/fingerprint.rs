@@ -39,7 +39,9 @@ pub fn fingerprint(text: &str, seed: u64) -> u64 {
 /// Useful for generating atomic fingerprints that will be bundled into
 /// a hypervector.
 pub fn multi_fingerprint(text: &str, base_seed: u64, count: usize) -> Vec<u64> {
-    (0..count).map(|i| fingerprint(text, base_seed.wrapping_add(i as u64))).collect()
+    (0..count)
+        .map(|i| fingerprint(text, base_seed.wrapping_add(i as u64)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -66,7 +68,10 @@ mod tests {
         let text = "same text";
         let fp1 = fingerprint(text, 0x1111);
         let fp2 = fingerprint(text, 0x2222);
-        assert_ne!(fp1, fp2, "Different seeds must produce different fingerprints");
+        assert_ne!(
+            fp1, fp2,
+            "Different seeds must produce different fingerprints"
+        );
     }
 
     #[test]

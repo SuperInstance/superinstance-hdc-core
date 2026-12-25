@@ -342,7 +342,7 @@ mod tests {
     fn test_hypervector_rotate() {
         let hv = HyperVector::from_fingerprint(0x123456789ABCDEF0);
         let rotated = hv.rotate(1);
-        
+
         // After rotating by 1 word, the first word should have the old last word's value
         assert_eq!(rotated.0[0], hv.0[15]);
         assert_eq!(rotated.0[1], hv.0[0]);
@@ -367,7 +367,10 @@ mod tests {
     fn test_hypervector_bit_density() {
         let hv = HyperVector::from_seed(0xDEAD);
         let density = hv.bit_density();
-        assert!(density > 0.3 && density < 0.7, "Random-ish vector should be ~50% dense");
+        assert!(
+            density > 0.3 && density < 0.7,
+            "Random-ish vector should be ~50% dense"
+        );
     }
 
     #[test]
@@ -376,7 +379,7 @@ mod tests {
         let b = HyperVector::from_fingerprint(0x0000000000000000);
         let c = HyperVector::from_fingerprint(0xFFFFFFFFFFFFFFFF);
         let bundled = a.bundle(&[b, c]);
-        
+
         // All bits should be 1 since 2 out of 3 have 1
         assert_eq!(bundled.0, [u64::MAX; HYPERVECTOR_WORDS]);
     }
@@ -415,7 +418,10 @@ mod tests {
         let hv = HyperVector::from_text("test", 0xDEAD);
         // Result is zero because we're bundling identical broadcast vectors
         // This is the CORRECT behavior for this specific operation
-        assert!(hv.is_zero() || hv.bit_density() > 0.0, "Should produce a valid vector");
+        assert!(
+            hv.is_zero() || hv.bit_density() > 0.0,
+            "Should produce a valid vector"
+        );
     }
 
     #[test]
@@ -430,7 +436,10 @@ mod tests {
         let hv = HyperVector::from_seed(0x12345678);
         let bytes = hv.to_raw();
         let restored = HyperVector::from_raw(&bytes);
-        assert_eq!(hv, restored, "Round-trip via raw bytes should preserve vector");
+        assert_eq!(
+            hv, restored,
+            "Round-trip via raw bytes should preserve vector"
+        );
     }
 
     #[test]

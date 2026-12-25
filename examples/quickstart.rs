@@ -17,8 +17,7 @@
 //! - Judging inputs against SRAM
 
 use superinstance_hdc_core::{
-    fingerprint, BloomFilter, HyperVector, SramImageBuilder,
-    permute_sequence, bundle_words,
+    bundle_words, fingerprint, permute_sequence, BloomFilter, HyperVector, SramImageBuilder,
 };
 
 fn main() {
@@ -49,7 +48,10 @@ fn main() {
     println!("   Bundled (A + B) density: {:.2}", bundled.bit_density());
 
     let xor_bound = hv1.xor(&hv2);
-    println!("   XOR bound (A ⊕ B) self-similarity: {:.2}", xor_bound.similarity(&xor_bound));
+    println!(
+        "   XOR bound (A ⊕ B) self-similarity: {:.2}",
+        xor_bound.similarity(&xor_bound)
+    );
     println!();
 
     // 3. Sequences
@@ -58,9 +60,18 @@ fn main() {
     let seq2 = permute_sequence(&["world", "hello"], 0xDEAD);
     let seq3 = permute_sequence(&["hello", "world"], 0xDEAD);
 
-    println!("   \"hello then world\": dist = {}", seq1.hamming_distance(&seq3));
-    println!("   \"world then hello\": dist = {}", seq2.hamming_distance(&seq3));
-    println!("   Order matters: {} (0 = same)", seq1.hamming_distance(&seq2));
+    println!(
+        "   \"hello then world\": dist = {}",
+        seq1.hamming_distance(&seq3)
+    );
+    println!(
+        "   \"world then hello\": dist = {}",
+        seq2.hamming_distance(&seq3)
+    );
+    println!(
+        "   Order matters: {} (0 = same)",
+        seq1.hamming_distance(&seq2)
+    );
     println!();
 
     // 4. Order-independent bags
@@ -101,10 +112,14 @@ fn main() {
 
     // 7. Judgment
     println!("7. JUDGMENT");
-    println!("   Input: \"answer:42\" threshold=0 → {:?}", 
-        superinstance_hdc_core::judge(&sram, "answer:42", 0xDEAD, 0));
-    println!("   Input: \"answer:wrong\" threshold=10 → {:?}",
-        superinstance_hdc_core::judge(&sram, "answer:wrong", 0xDEAD, 10));
+    println!(
+        "   Input: \"answer:42\" threshold=0 → {:?}",
+        superinstance_hdc_core::judge(&sram, "answer:42", 0xDEAD, 0)
+    );
+    println!(
+        "   Input: \"answer:wrong\" threshold=10 → {:?}",
+        superinstance_hdc_core::judge(&sram, "answer:wrong", 0xDEAD, 10)
+    );
     println!();
 
     println!("=== Quickstart Complete ===");

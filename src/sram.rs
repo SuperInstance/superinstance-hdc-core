@@ -123,9 +123,7 @@ impl SramHeader {
 
     fn validate(&self) -> Result<()> {
         if &self.magic != SRAM_MAGIC {
-            return Err(Error::InvalidImage(
-                "Invalid SRAM magic bytes".into(),
-            ));
+            return Err(Error::InvalidImage("Invalid SRAM magic bytes".into()));
         }
         if self.version != SRAM_VERSION {
             return Err(Error::InvalidImage(format!(
@@ -166,9 +164,7 @@ impl SramImage {
             return Err(Error::InvalidImage("File too small for header".into()));
         }
 
-        let header = unsafe {
-            &*(data.as_ptr() as *const SramHeader)
-        };
+        let header = unsafe { &*(data.as_ptr() as *const SramHeader) };
         header.validate()?;
 
         let record_count = u32::from_be(header.record_count);
@@ -178,14 +174,18 @@ impl SramImage {
         // Verify minimum size
         let min_size = std::mem::size_of::<SramHeader>() + (record_count as usize) * 64;
         if data.len() < min_size {
-            return Err(Error::InvalidImage("File too small for declared records".into()));
+            return Err(Error::InvalidImage(
+                "File too small for declared records".into(),
+            ));
         }
 
         // Parse bloom filter
         let bloom_data_start = std::mem::size_of::<SramHeader>();
         let bloom_data_end = bloom_data_start + bloom_size as usize;
         if bloom_data_end > data.len() {
-            return Err(Error::InvalidImage("Bloom filter data extends past EOF".into()));
+            return Err(Error::InvalidImage(
+                "Bloom filter data extends past EOF".into(),
+            ));
         }
         let bloom = BloomFilter::from_bytes(&data[bloom_data_start..bloom_data_end])?;
 
@@ -274,11 +274,11 @@ impl SramImage {
 
         for i in 0..num_records {
             let offset = records_start + i * 64;
-            
+
             // Copy the 64-byte record into an aligned buffer to avoid misaligned ptr
             let mut record_bytes = [0u8; 64];
             record_bytes.copy_from_slice(&self.data[offset..offset + 64]);
-            
+
             // Reconstruct the record from bytes (safe since we copy)
             let record = SramRecord {
                 fingerprint: u64::from_le_bytes(record_bytes[0..8].try_into().unwrap()),
@@ -314,7 +314,7 @@ impl SramImage {
         // Copy the 64-byte record into an aligned buffer
         let mut record_bytes = [0u8; 64];
         record_bytes.copy_from_slice(&self.data[offset..offset + 64]);
-        
+
         Some(SramRecord {
             fingerprint: u64::from_le_bytes(record_bytes[0..8].try_into().unwrap()),
             lesson_id: u32::from_le_bytes(record_bytes[8..12].try_into().unwrap()),
@@ -400,7 +400,7 @@ impl SramImageBuilder {
         let records_start = bloom_end;
         for (i, record) in self.records.iter().enumerate() {
             let offset = records_start + i * 64;
-            
+
             // Write fields in little-endian
             data[offset..offset + 8].copy_from_slice(&record.fingerprint.to_le_bytes());
             data[offset + 8..offset + 12].copy_from_slice(&record.lesson_id.to_le_bytes());
@@ -425,7 +425,11 @@ mod tests {
 
     #[test]
     fn test_sram_record_alignment() {
-        assert_eq!(std::mem::size_of::<SramRecord>(), 64, "SramRecord must be 64 bytes");
+        assert_eq!(
+            std::mem::size_of::<SramRecord>(),
+            64,
+            "SramRecord must be 64 bytes"
+        );
         assert_eq!(
             std::mem::align_of::<SramRecord>(),
             64,
@@ -451,7 +455,7 @@ mod tests {
             .add_record(0x3333, 3);
 
         let temp_file = NamedTempFile::new().unwrap();
-        
+
         // Build and save
         let image = builder.build().unwrap();
         image.save_to_file(temp_file.path()).unwrap();
@@ -485,7 +489,7 @@ mod tests {
 
         // Close match - note: with 3 items and low FPR bloom filter,
         // 1-bit differences may not always pass bloom, so we test exact matches
-        
+
         // No match (fingerprint not in set)
         assert_eq!(loaded.judge(0x12345678, 5), None);
         assert_eq!(loaded.judge(0x12345678, 64), None);
