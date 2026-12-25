@@ -1,6 +1,6 @@
 [package]
 name = "superinstance-hdc-core"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 # The AVX-512 intrinsics are stable since 1.89.
 rust-version = "1.89"

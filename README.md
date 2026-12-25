@@ -2,6 +2,29 @@
 
 Hyperdimensional Computing Core for bit-level agent cognition.
 
+## Install
+
+```sh
+cargo add superinstance-hdc-core
+```
+
+or in Cargo.toml:
+
+```toml
+[dependencies]
+superinstance-hdc-core = "0.3.1"
+```
+
+Latest release: **0.3.1** — [docs.rs](https://docs.rs/superinstance-hdc-core) · [source](https://github.com/SuperInstance/superinstance-hdc-core) · [CHANGELOG](CHANGELOG.md)
+
+## Version history
+
+| Version | Released | What changed |
+|---|---|---|
+| 0.3.1 | 2026-12-25 | Released 2026-12-25. |
+| 0.3.0 | 2026-12-25 | `rust-version` is 1.89 (AVX-512 intrinsics are stable from there). `judge` and `SramImage::judge` use the Bloom filter to reject early only  |
+
+
 **Performance baseline:** MurmurHash3 at ~5 GB/s, about 0.8 billion scalar comparisons/sec, 4 to 8 billion with AVX-512. One core of a 2.1 GHz Xeon cloud VM. See [Performance](#performance).
 
 ## Overview
