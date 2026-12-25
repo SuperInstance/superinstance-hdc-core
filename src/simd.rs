@@ -1,17 +1,15 @@
 //! # SIMD Batch Comparison Module
 //!
-//! AVX-512 accelerated batch comparison for HDC fingerprints.
+//! Batch comparison for HDC fingerprints.
 //!
 //! FM's CPU breakthrough finding showed AVX-512 is 5.5x faster than GPU
 //! for constraint checking. This module brings that same advantage to
 //! HDC fingerprint comparison.
 //!
-//! ## Performance
+//! ## Modes
 //!
-//! | Mode | Throughput | Speedup |
-//! |------|-----------|---------|
-//! | Scalar (portable) | ~1M ops/sec | 1x |
-//! | AVX-512 (512-bit) | ~50M ops/sec | 50x |
+//! `SimdMode::Scalar` is the default. `SimdMode::Avx512` uses the kernel in
+//! [`crate::simd_avx512`]. [`crate::AutoBatch`] picks for you.
 //!
 //! ## Usage
 //!
@@ -23,33 +21,21 @@
 //! ```
 
 use crate::fingerprint::fingerprint;
+#[cfg(target_arch = "x86_64")]
+use crate::simd_avx512::batch_compare_avx512;
 
 /// SIMD operation mode
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SimdMode {
     /// Portable scalar fallback (works everywhere)
+    #[default]
     Scalar,
-    /// AVX-512 512-bit operations (x86_64 only, requires target-cpu)
+    /// AVX-512 512-bit operations (x86_64 only, checked at runtime)
     #[cfg(target_arch = "x86_64")]
     Avx512,
     /// AVX2 256-bit operations (x86_64)
     #[cfg(target_arch = "x86_64")]
     Avx2,
-}
-
-impl Default for SimdMode {
-    fn default() -> Self {
-        #[cfg(target_arch = "x86_64")]
-        {
-            // Runtime detection would go here
-            // For now, default to scalar for safety
-            SimdMode::Scalar
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            SimdMode::Scalar
-        }
-    }
 }
 
 /// A batch of fingerprints ready for SIMD comparison.
@@ -95,29 +81,14 @@ impl SimdBatch {
     /// Returns all results where distance <= threshold
     pub fn compare_against(&self, query: u64, threshold: u32) -> Vec<BatchResult> {
         match self.mode {
-            SimdMode::Scalar => self.compare_scalar(query, threshold),
+            SimdMode::Scalar => compare_scalar(&self.fingerprints, query, threshold),
+            // Falls back to scalar by itself if the CPU lacks the features.
             #[cfg(target_arch = "x86_64")]
-            SimdMode::Avx512 => self.compare_scalar(query, threshold), // TODO: AVX-512 impl
+            SimdMode::Avx512 => batch_compare_avx512(&self.fingerprints, query, threshold),
+            // There is no AVX2 kernel yet.
             #[cfg(target_arch = "x86_64")]
-            SimdMode::Avx2 => self.compare_scalar(query, threshold), // TODO: AVX2 impl
+            SimdMode::Avx2 => compare_scalar(&self.fingerprints, query, threshold),
         }
-    }
-
-    /// Scalar fallback implementation
-    #[inline]
-    fn compare_scalar(&self, query: u64, threshold: u32) -> Vec<BatchResult> {
-        let mut results = Vec::new();
-        for (index, &fp) in self.fingerprints.iter().enumerate() {
-            let distance = (query ^ fp).count_ones();
-            if distance <= threshold {
-                results.push(BatchResult {
-                    index,
-                    distance,
-                    is_match: true,
-                });
-            }
-        }
-        results
     }
 
     /// Get the number of fingerprints in the batch
@@ -139,23 +110,37 @@ impl SimdBatch {
 ///
 /// And returns all matches within the threshold.
 pub fn batch_judge(query: u64, records: &[u64], threshold: u32) -> Vec<BatchResult> {
-    let batch = SimdBatch::new(records.to_vec());
-    batch.compare_against(query, threshold)
+    compare_scalar(records, query, threshold)
 }
 
 /// Batch judge multiple queries against multiple records
 ///
-/// Returns a matrix: Vec<Vec<BatchResult>> where outer index = query,
+/// Returns a matrix: `Vec<Vec<BatchResult>>` where outer index = query,
 /// inner Vec = matches for that query.
 pub fn batch_judge_multi(
     queries: &[u64],
     records: &[u64],
     threshold: u32,
 ) -> Vec<Vec<BatchResult>> {
-    let batch = SimdBatch::new(records.to_vec());
     queries
         .iter()
-        .map(|&query| batch.compare_against(query, threshold))
+        .map(|&query| compare_scalar(records, query, threshold))
+        .collect()
+}
+
+/// The portable loop. Every other path must return exactly this.
+pub(crate) fn compare_scalar(records: &[u64], query: u64, threshold: u32) -> Vec<BatchResult> {
+    records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &fp)| {
+            let distance = (query ^ fp).count_ones();
+            (distance <= threshold).then_some(BatchResult {
+                index,
+                distance,
+                is_match: true,
+            })
+        })
         .collect()
 }
 

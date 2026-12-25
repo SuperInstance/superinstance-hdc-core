@@ -1,7 +1,9 @@
 [package]
 name = "superinstance-hdc-core"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
+# The AVX-512 intrinsics are stable since 1.89.
+rust-version = "1.89"
 description = "Hyperdimensional Computing Core for bit-level agent cognition"
 license = "MIT"
 repository = "https://github.com/SuperInstance/superinstance-hdc-core"
@@ -10,12 +12,11 @@ categories = ["algorithms", "embedded", "no-std"]
 
 [features]
 default = ["std", "serde"]
-std = ["memmap2", "thiserror", "serde/std"]
+std = ["memmap2", "thiserror", "structopt", "termcolor", "serde/std"]
 wasm = ["serde", "getrandom/js"]
 no-std = []
 
 [dependencies]
-murmurhash = "0.1"
 memmap2 = { version = "0.9", optional = true }
 thiserror = { version = "1.0", optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
@@ -25,6 +26,9 @@ getrandom = { version = "0.2", optional = true }
 
 [dev-dependencies]
 tempfile = "3.10"
+
+# criterion does not build for wasm32, and would break `--example wasm` there.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
 
 [[example]]
@@ -40,6 +44,7 @@ required-features = ["std"]
 [[example]]
 name = "wasm"
 path = "examples/wasm.rs"
+crate-type = ["cdylib"]
 required-features = ["wasm"]
 
 [[example]]
@@ -61,6 +66,14 @@ required-features = ["std"]
 name = "monitor"
 path = "src/bin/monitor.rs"
 required-features = ["std"]
+
+[[bench]]
+name = "fingerprint"
+harness = false
+
+[[bench]]
+name = "judge"
+harness = false
 
 [profile.release]
 opt-level = 3

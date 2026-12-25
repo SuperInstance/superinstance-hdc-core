@@ -10,13 +10,21 @@
 //! 5. Generates a verification canary
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 use structopt::StructOpt;
 
-use superinstance_hdc_core::{fingerprint, sram::SramImageBuilder, Error, Result};
+use superinstance_hdc_core::{fingerprint, sram::SramImageBuilder, BloomFilter, Error, Result};
 
 /// CLI for baking lessons into SRAM image
+/// A seed in decimal, or in hex with a `0x` prefix.
+fn parse_seed(s: &str) -> std::result::Result<u64, std::num::ParseIntError> {
+    match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16),
+        None => s.parse(),
+    }
+}
+
 #[derive(Debug, StructOpt)]
 #[structopt(
     name = "bake",
@@ -33,7 +41,7 @@ struct Opt {
     output: PathBuf,
 
     /// Seed for fingerprint generation
-    #[structopt(short = "s", long = "seed", default_value = "0xDEADBEEF")]
+    #[structopt(short = "s", long = "seed", default_value = "0xDEADBEEF", parse(try_from_str = parse_seed))]
     seed: u64,
 
     /// Bloom filter false positive rate
@@ -45,7 +53,7 @@ struct Opt {
     verbose: bool,
 }
 
-fn find_lesson_files(dir: &PathBuf) -> Result<Vec<PathBuf>> {
+fn find_lesson_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
 
     if !dir.exists() {
@@ -72,7 +80,7 @@ fn find_lesson_files(dir: &PathBuf) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn extract_lesson_id(path: &PathBuf) -> u32 {
+fn extract_lesson_id(path: &Path) -> u32 {
     // Extract lesson ID from filename (e.g., "lesson_001.txt" -> 1)
     let filename = path.file_stem().and_then(|s| s.to_str()).unwrap_or("0");
 
@@ -85,7 +93,7 @@ fn extract_lesson_id(path: &PathBuf) -> u32 {
     numeric_part.parse().unwrap_or(0)
 }
 
-fn read_lesson_content(path: &PathBuf) -> Result<String> {
+fn read_lesson_content(path: &Path) -> Result<String> {
     let content = fs::read_to_string(path)?;
     Ok(content.trim().to_string())
 }
@@ -146,7 +154,9 @@ fn main() {
     }
 
     // Set canary
-    builder = builder.canary(canary_fp);
+    builder = builder
+        .canary(canary_fp)
+        .bloom(BloomFilter::with_capacity(lesson_files.len(), opt.fpr));
 
     // Build SRAM image
     let sram_image = match builder.build() {
@@ -165,7 +175,7 @@ fn main() {
 
     println!(
         "Baked {} lessons to {} (canary: {:016x})",
-        lesson_files.len(),
+        sram_image.record_count(),
         opt.output.display(),
         canary_fp
     );

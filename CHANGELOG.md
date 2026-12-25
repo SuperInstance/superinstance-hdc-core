@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] — 2026-12-24
+
+### Changed
+- `rust-version` is 1.89 (AVX-512 intrinsics are stable from there).
+- `judge` and `SramImage::judge` use the Bloom filter to reject early only when the threshold is 0. Before, a fingerprint within the threshold but not exact was rejected. A miss with a threshold above 0 now scans every record.
+- `HyperVector::bundle` is a bitwise majority with a fixed tie-break. `from_text` and `bundle_words` give different vectors than the old code.
+- `permute_sequence` rotates by position, so swapping words at even positions changes the result. Results for one or two words are unchanged.
+- `has_avx512_vpopcntdq` is the run-time check for the feature the kernel uses. `has_avx512_bitalg` stays as its old name.
+- `SimdMode::Avx512` now runs the AVX-512 kernel.
+- `fingerprint` uses its own MurmurHash3 x64_128 (same values); the `murmurhash` dependency is gone.
+- Python bindings use PyO3 0.29.
+
+### Fixed
+- The crate did not compile.
+- The image loader checks sizes and Bloom filter headers, and returns errors for damaged files.
+- `BloomFilter` handles rates of 1.0 or more and zero sizes, and picks the same bits on 32-bit and 64-bit targets.
+- A Bloom filter passed to the builder now gets every record.
+- `bake` and `judge` accept their own default seed (`0xDEADBEEF`), `bake --fpr` is used, and `judge -v` accepts non-ASCII input.
+- `--no-default-features`, the WASM example, the other examples and the benchmarks build.
+- Build output is no longer tracked in git.
+
 ## [0.2.2] — 2026-05-04
 
 ### Added

@@ -139,28 +139,18 @@ fn main() {
             let bar = opt.format_bar(resonance);
             let color = Opt::color_for_resonance(resonance);
 
-            // Color and print the line
-            if let Err(_) = stdout.set_color(ColorSpec::new().set_fg(Some(color))) {
-                // Fallback if colors not supported
-                println!(
-                    "[{}] Resonance: {:5.2}% {} ({:.2}m)",
-                    lesson_display, resonance, bar, state.magnitude
-                );
-            } else {
-                println!(
-                    "[{}] Resonance: {:5.2}% {} ({:.2}m)",
-                    lesson_display, resonance, bar, state.magnitude
-                );
-                let _ = stdout.set_color(&ColorSpec::new());
-            }
+            // Color and print the line. Without color support it prints plain.
+            let _ = stdout.set_color(ColorSpec::new().set_fg(Some(color)));
+            println!(
+                "[{}] Resonance: {:5.2}% {} ({:.2}m)",
+                lesson_display, resonance, bar, state.magnitude
+            );
+            let _ = stdout.reset();
         } else {
             // No state available
-            if let Err(_) = stdout.set_color(ColorSpec::new().set_fg(Some(Color::Blue))) {
-                println!("[--] Waiting for state... ");
-            } else {
-                println!("[--] Waiting for state... ");
-                let _ = stdout.set_color(&ColorSpec::new());
-            }
+            let _ = stdout.set_color(ColorSpec::new().set_fg(Some(Color::Blue)));
+            println!("[--] Waiting for state... ");
+            let _ = stdout.reset();
         }
 
         std::thread::sleep(Duration::from_millis(opt.interval));

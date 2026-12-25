@@ -91,10 +91,10 @@ pub fn capability_to_hypervector(capabilities: &[&str], seed: u64) -> hdc::Hyper
     hdc::hdc::bundle_words(capabilities, seed)
 }
 
-/// Example: Verify capability subset.
+/// Example: Compare two capability sets.
 ///
-/// Does agent A's capability set subsume the required set?
-/// HDC similarity > 0.9 means "yes".
+/// This is a similarity score, not a subset test: a high score means the sets
+/// share most of their words. Do not use it to grant permissions.
 pub fn check_capability_subset(
     required: &hdc::HyperVector,
     agent_caps: &hdc::HyperVector,
@@ -102,6 +102,30 @@ pub fn check_capability_subset(
 ) -> bool {
     let sim = required.similarity(agent_caps);
     sim >= threshold
+}
+
+fn main() {
+    let caps = ["read", "write", "execute"];
+    let a = capability_to_hypervector(&caps, 0xDEAD);
+    let b = capability_to_hypervector(&["read"], 0xDEAD);
+    println!(
+        "similarity to itself: {}",
+        check_capability_subset(&a, &a, 0.9)
+    );
+    println!("similarity to {{read}}: {:.2}", a.similarity(&b));
+
+    let sram = hdc::SramImageBuilder::new()
+        .add_record(hdc::fingerprint("unsafe_alloc", 0xDEAD), 42)
+        .build()
+        .expect("build image");
+    println!(
+        "check: {:?}",
+        flux_c_constraint_check(&sram, "unsafe_alloc", 0xDEAD, 0)
+    );
+    println!(
+        "batch: {:?}",
+        flux_c_batch_screen(&sram, &["unsafe_alloc", "ok"], 0xDEAD, 0)
+    );
 }
 
 #[cfg(test)]
@@ -140,10 +164,10 @@ mod tests {
     #[test]
     fn test_capability_mask() {
         let required = capability_to_hypervector(&["read", "write", "execute"], 0xDEAD);
-        let agent = capability_to_hypervector(&["read", "write", "execute", "admin"], 0xDEAD);
-        let limited = capability_to_hypervector(&["read"], 0xDEAD);
+        let same = capability_to_hypervector(&["execute", "write", "read"], 0xDEAD);
+        let other = capability_to_hypervector(&["paint", "sing", "swim"], 0xDEAD);
 
-        assert!(check_capability_subset(&required, &agent, 0.9));
-        assert!(!check_capability_subset(&required, &limited, 0.9));
+        assert!(check_capability_subset(&required, &same, 0.9));
+        assert!(!check_capability_subset(&required, &other, 0.9));
     }
 }

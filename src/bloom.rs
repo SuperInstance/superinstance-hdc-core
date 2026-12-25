@@ -8,6 +8,9 @@
 
 use crate::{Error, Result};
 
+/// Upper limit on hash functions. `with_capacity` never asks for more than 34.
+const MAX_HASHES: usize = 1024;
+
 /// Optimal number of hash functions for a Bloom filter given capacity and false positive rate.
 ///
 /// Uses the formula: k = (m/n) * ln(2)
@@ -72,9 +75,10 @@ impl BloomFilter {
     /// assert!(bloom.contains(0xDEADBEEF));
     /// ```
     pub fn with_capacity(capacity: usize, false_positive_rate: f64) -> Self {
-        let bit_count = optimal_bit_count(capacity.max(1), false_positive_rate.max(1e-10));
+        // A rate of 1.0 or more would ask for zero bits.
+        let bit_count = optimal_bit_count(capacity.max(1), false_positive_rate.max(1e-10)).max(1);
         let num_hashes = optimal_hash_count(bit_count, capacity.max(1));
-        let words_needed = (bit_count + 63) / 64;
+        let words_needed = bit_count.div_ceil(64);
 
         Self {
             bitfield: vec![0u64; words_needed],
@@ -91,8 +95,12 @@ impl BloomFilter {
     /// * `capacity` - Expected maximum number of elements
     /// * `num_hashes` - Number of hash functions to use
     /// * `bit_count` - Total number of bits in the filter
+    ///
+    /// Zero is raised to one for both counts, and `num_hashes` is capped at 1024.
     pub fn with_params(capacity: usize, num_hashes: usize, bit_count: usize) -> Self {
-        let words_needed = (bit_count + 63) / 64;
+        let num_hashes = num_hashes.clamp(1, MAX_HASHES);
+        let bit_count = bit_count.max(1);
+        let words_needed = bit_count.div_ceil(64);
         Self {
             bitfield: vec![0u64; words_needed],
             num_hashes,
@@ -129,11 +137,13 @@ impl BloomFilter {
     /// Uses double hashing: h(i) = h1 + i * h2
     #[inline]
     fn hash_index(&self, fingerprint: u64, i: usize) -> usize {
-        // Use two independent hash functions via bit mixing
-        let h1 = fingerprint as usize;
-        let h2 = ((fingerprint >> 32) as usize) ^ (fingerprint.wrapping_mul(0x9E3779B9) as usize);
-        let combined = h1.wrapping_add(i.wrapping_mul(h2));
-        combined % self.bit_count
+        // Use two independent hash functions via bit mixing.
+        // All in u64, so 32-bit targets (WASM) pick the same bits as 64-bit
+        // ones and can read their images.
+        let h1 = fingerprint;
+        let h2 = (fingerprint >> 32) ^ fingerprint.wrapping_mul(0x9E3779B9);
+        let combined = h1.wrapping_add((i as u64).wrapping_mul(h2));
+        (combined % self.bit_count as u64) as usize
     }
 
     /// Get the expected false positive rate based on current fill.
@@ -194,10 +204,15 @@ impl BloomFilter {
         let bit_count = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
         let capacity = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
 
-        let words_needed = (bit_count + 63) / 64;
-        let expected_len = 16 + words_needed * 8;
+        if bit_count == 0 || !(1..=MAX_HASHES).contains(&num_hashes) {
+            return Err(Error::Bloom(format!(
+                "Bad bloom filter header: {num_hashes} hashes, {bit_count} bits"
+            )));
+        }
 
-        if bytes.len() < expected_len {
+        let words_needed = bit_count.div_ceil(64);
+        // Divide, so a huge bit_count cannot overflow on 32-bit targets.
+        if words_needed > (bytes.len() - 16) / 8 {
             return Err(Error::Bloom(
                 "Buffer too small for bloom filter data".into(),
             ));

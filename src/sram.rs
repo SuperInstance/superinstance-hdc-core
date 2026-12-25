@@ -1,6 +1,6 @@
 //! # SRAM Module
 //!
-//! Provides 64-byte cache-line aligned memory structures for zero-latency L1 cache access.
+//! Provides 64-byte cache-line aligned memory structures.
 //!
 //! The SRAM image is memory-mapped from a file and structured as a contiguous array
 //! of cache-line-aligned records, each containing a 64-bit fingerprint, lesson ID,
@@ -14,10 +14,12 @@ use std::path::Path;
 const SRAM_MAGIC: &[u8; 8] = b"SRAM0001";
 /// Version byte for format versioning
 const SRAM_VERSION: u8 = 1;
+/// Size of one record on disk
+const RECORD_SIZE: usize = 64;
 
 /// A 64-byte aligned SRAM record.
 ///
-/// This structure is cache-line aligned to ensure zero-latency L1 cache access
+/// This structure is cache-line aligned, so a record never spans two lines
 /// when scanning through records. The layout is:
 ///
 /// ```raw
@@ -135,14 +137,16 @@ impl SramHeader {
     }
 }
 
-/// A memory-mapped SRAM image containing lesson fingerprints.
+/// An SRAM image containing lesson fingerprints.
 ///
-/// The SRAM image is stored in a memory-mapped file for efficient access.
+/// The whole file is read into memory when it is loaded.
 /// It consists of a header followed by an array of 64-byte aligned records.
 #[derive(Debug)]
 pub struct SramImage {
     /// Raw file contents (owned buffer)
     data: Vec<u8>,
+    /// Offset of the first record. `record_count` records fit after it.
+    records_start: usize,
     /// Number of records
     record_count: u32,
     /// Bloom filter data
@@ -171,26 +175,30 @@ impl SramImage {
         let bloom_size = u32::from_be(header.bloom_size);
         let canary = header.canary;
 
-        // Verify minimum size
-        let min_size = std::mem::size_of::<SramHeader>() + (record_count as usize) * 64;
-        if data.len() < min_size {
-            return Err(Error::InvalidImage(
-                "File too small for declared records".into(),
-            ));
+        // The file is: header, bloom filter, records.
+        let too_small = || Error::InvalidImage("File too small for declared contents".into());
+        let bloom_data_start = std::mem::size_of::<SramHeader>();
+        let records_start = bloom_data_start
+            .checked_add(bloom_size as usize)
+            .ok_or_else(too_small)?;
+        let end = (record_count as usize)
+            .checked_mul(RECORD_SIZE)
+            .and_then(|n| n.checked_add(records_start))
+            .ok_or_else(too_small)?;
+        if end > data.len() {
+            return Err(too_small());
         }
 
-        // Parse bloom filter
-        let bloom_data_start = std::mem::size_of::<SramHeader>();
-        let bloom_data_end = bloom_data_start + bloom_size as usize;
-        if bloom_data_end > data.len() {
+        let bloom = BloomFilter::from_bytes(&data[bloom_data_start..records_start])?;
+        if bloom.to_bytes().len() != bloom_size as usize {
             return Err(Error::InvalidImage(
-                "Bloom filter data extends past EOF".into(),
+                "Bloom filter does not fill its declared size".into(),
             ));
         }
-        let bloom = BloomFilter::from_bytes(&data[bloom_data_start..bloom_data_end])?;
 
         Ok(Self {
             data: data.to_vec(),
+            records_start,
             record_count,
             bloom,
             canary,
@@ -218,11 +226,8 @@ impl SramImage {
         writer.write_all(&bloom_bytes)?;
 
         // Write records
-        let records_start = std::mem::size_of::<SramHeader>() + bloom_size as usize;
-        let records_end = records_start + (self.record_count as usize) * 64;
-        if records_end <= self.data.len() {
-            writer.write_all(&self.data[records_start..records_end])?;
-        }
+        let records_end = self.records_start + self.record_count as usize * RECORD_SIZE;
+        writer.write_all(&self.data[self.records_start..records_end])?;
 
         writer.flush()?;
         Ok(())
@@ -255,11 +260,14 @@ impl SramImage {
 
     /// Judge an input fingerprint against all records.
     ///
-    /// Returns the lesson ID if a match is found within the threshold.
+    /// Returns the lesson ID of the first record within `threshold` bits.
+    ///
+    /// The Bloom filter only knows exact fingerprints, so it can reject early
+    /// only when `threshold` is 0. Any larger threshold scans the records.
     #[inline]
     pub fn judge(&self, input_hash: u64, threshold: u32) -> Option<LessonId> {
         // Fast path: bloom check
-        if !self.bloom.contains(input_hash) {
+        if threshold == 0 && !self.bloom.contains(input_hash) {
             return None;
         }
 
@@ -267,39 +275,15 @@ impl SramImage {
         self.scan_records(input_hash, threshold)
     }
 
-    /// Scan all records for a match (called after bloom check passes).
+    /// Scan all records for a match.
     fn scan_records(&self, input_hash: u64, threshold: u32) -> Option<LessonId> {
-        let records_start = std::mem::size_of::<SramHeader>() + self.bloom.to_bytes().len();
-        let num_records = self.record_count as usize;
-
-        for i in 0..num_records {
-            let offset = records_start + i * 64;
-
-            // Copy the 64-byte record into an aligned buffer to avoid misaligned ptr
-            let mut record_bytes = [0u8; 64];
-            record_bytes.copy_from_slice(&self.data[offset..offset + 64]);
-
-            // Reconstruct the record from bytes (safe since we copy)
-            let record = SramRecord {
-                fingerprint: u64::from_le_bytes(record_bytes[0..8].try_into().unwrap()),
-                lesson_id: u32::from_le_bytes(record_bytes[8..12].try_into().unwrap()),
-                flags: u16::from_le_bytes(record_bytes[12..14].try_into().unwrap()),
-                _reserved: u16::from_le_bytes(record_bytes[14..16].try_into().unwrap()),
-                padding: record_bytes[16..64].try_into().unwrap(),
-            };
-
-            // Skip canary records
-            if record.is_canary() {
-                continue;
-            }
-
-            // Compute hamming distance
-            let distance = (input_hash ^ record.fingerprint).count_ones();
-            if distance <= threshold {
-                return Some(record.lesson_id);
-            }
-        }
-        None
+        (0..self.record_count as usize)
+            .filter_map(|i| self.get_record(i))
+            .find(|record| {
+                // Skip canary records
+                !record.is_canary() && (input_hash ^ record.fingerprint).count_ones() <= threshold
+            })
+            .map(|record| record.lesson_id)
     }
 
     /// Get the record at the given index (for testing/debugging).
@@ -308,19 +292,15 @@ impl SramImage {
             return None;
         }
 
-        let records_start = std::mem::size_of::<SramHeader>() + self.bloom.to_bytes().len();
-        let offset = records_start + index * 64;
-
-        // Copy the 64-byte record into an aligned buffer
-        let mut record_bytes = [0u8; 64];
-        record_bytes.copy_from_slice(&self.data[offset..offset + 64]);
+        let offset = self.records_start + index * RECORD_SIZE;
+        let bytes = self.data.get(offset..offset + RECORD_SIZE)?;
 
         Some(SramRecord {
-            fingerprint: u64::from_le_bytes(record_bytes[0..8].try_into().unwrap()),
-            lesson_id: u32::from_le_bytes(record_bytes[8..12].try_into().unwrap()),
-            flags: u16::from_le_bytes(record_bytes[12..14].try_into().unwrap()),
-            _reserved: u16::from_le_bytes(record_bytes[14..16].try_into().unwrap()),
-            padding: record_bytes[16..64].try_into().unwrap(),
+            fingerprint: u64::from_le_bytes(bytes[0..8].try_into().unwrap()),
+            lesson_id: u32::from_le_bytes(bytes[8..12].try_into().unwrap()),
+            flags: u16::from_le_bytes(bytes[12..14].try_into().unwrap()),
+            _reserved: u16::from_le_bytes(bytes[14..16].try_into().unwrap()),
+            padding: bytes[16..64].try_into().unwrap(),
         })
     }
 }
@@ -361,17 +341,14 @@ impl SramImageBuilder {
     ///
     /// This creates an in-memory SRAM image that can be saved to a file.
     pub fn build(mut self) -> Result<SramImage> {
-        // Insert all fingerprints into bloom filter if not provided
-        let bloom = match self.bloom.take() {
-            Some(bloom) => bloom,
-            None => {
-                let mut bloom = BloomFilter::with_capacity(self.records.len().max(1), 0.01);
-                for record in &self.records {
-                    bloom.insert(record.fingerprint);
-                }
-                bloom
-            }
-        };
+        // A supplied filter gets the records too, so it cannot miss them.
+        let mut bloom = self
+            .bloom
+            .take()
+            .unwrap_or_else(|| BloomFilter::with_capacity(self.records.len().max(1), 0.01));
+        for record in &self.records {
+            bloom.insert(record.fingerprint);
+        }
 
         // Prepare the binary format
         let record_count = self.records.len() as u32;
@@ -411,6 +388,7 @@ impl SramImageBuilder {
 
         Ok(SramImage {
             data,
+            records_start,
             record_count,
             bloom,
             canary: self.canary,
@@ -487,12 +465,13 @@ mod tests {
         assert_eq!(loaded.judge(0xBBBB0000, 0), Some(2));
         assert_eq!(loaded.judge(0xCCCC0000, 0), Some(3));
 
-        // Close match - note: with 3 items and low FPR bloom filter,
-        // 1-bit differences may not always pass bloom, so we test exact matches
+        // Close match
+        assert_eq!(loaded.judge(0xAAAA0001, 1), Some(1));
 
         // No match (fingerprint not in set)
         assert_eq!(loaded.judge(0x12345678, 5), None);
-        assert_eq!(loaded.judge(0x12345678, 64), None);
+        // Every u64 is within 64 bits, so the first record matches.
+        assert_eq!(loaded.judge(0x12345678, 64), Some(1));
     }
 
     #[test]

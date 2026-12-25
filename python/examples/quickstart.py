@@ -3,10 +3,10 @@
 HDC Quickstart — Python bindings example.
 
 Shows the core HDC pipeline:
-1. Fingerprint text with MurmurHash3 (10x faster than SHA)
+1. Fingerprint text with MurmurHash3
 2. Build a Bloom filter for O(1) pre-filtering
-3. Load SRAM image and judge with XOR+POPCNT (1 cycle)
-4. Batch compare with SIMD-ready batch operations
+3. Load SRAM image and judge with XOR+POPCNT
+4. Batch compare with batch operations
 """
 
 import superinstance_hdc_py as hdc
@@ -19,7 +19,7 @@ fp_goodbye = hdc.fingerprint("goodbye world", seed)
 print(f"Fingerprint 'hello world': 0x{fp_hello:016x}")
 print(f"Fingerprint 'goodbye world': 0x{fp_goodbye:016x}")
 
-# 2. Hamming distance (1 CPU cycle)
+# 2. Hamming distance
 dist = hdc.hamming_distance(fp_hello, fp_goodbye)
 print(f"Hamming distance: {dist} bits")
 
@@ -30,14 +30,14 @@ hv_goodbye = hdc.hypervector_from_text("goodbye world", seed)
 sim = hdc.hypervector_similarity(hv_hello, hv_goodbye)
 print(f"Hypervector similarity: {sim:.3f}")
 
-# 4. Bloom filter (O(1) fuzzy match)
+# 4. Bloom filter (O(1) exact match)
 bloom = hdc.PyBloomFilter(1000, 0.01)
 bloom.insert(fp_hello)
 
 print(f"Bloom contains 'hello': {bloom.contains(fp_hello)}")
 print(f"Bloom contains 'goodbye': {bloom.contains(fp_goodbye)} (probably False)")
 
-# 5. Batch judgment (AVX-512 ready)
+# 5. Batch judgment 
 records = [hdc.fingerprint(f"concept_{i}", seed) for i in range(100)]
 queries = [hdc.fingerprint("concept_50", seed), hdc.fingerprint("unrelated", seed)]
 

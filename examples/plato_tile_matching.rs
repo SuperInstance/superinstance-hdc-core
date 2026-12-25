@@ -7,11 +7,11 @@
 //! ## Use Case
 //!
 //! ZC agents produce ~8300 tiles/day. Oracle1 needs to:
-//! 1. Detect duplicates (same concept, different wording)
-//! 2. Route tiles to the right PLATO room (semantic classification)
+//! 1. Detect duplicates (same topic, agent and content strings)
+//! 2. Route tiles to the right PLATO room (by shared words)
 //! 3. Flag low-quality tiles (outliers)
 //!
-//! HDC solves all three in <1ms per tile.
+//! Words are hashed, so two different words are unrelated, even synonyms.
 
 use superinstance_hdc_core as hdc;
 
@@ -92,6 +92,30 @@ pub fn detect_outliers(
     outliers
 }
 
+fn main() {
+    let seed = 0xDEAD;
+    let tiles = vec![
+        tile_to_vector("flux", "zc-scholar", "constraint checking on GPU", seed),
+        tile_to_vector("flux", "zc-scholar", "constraint checking on GPU", seed),
+        tile_to_vector("research", "zc-weaver", "hyperdimensional vectors", seed),
+    ];
+    println!("duplicates: {:?}", find_duplicates(&tiles, 0.95));
+
+    let rooms = vec![(
+        "tide-pool".to_string(),
+        hdc::hdc::bundle_words(&["research", "trends", "zc"], seed),
+    )];
+    println!(
+        "{} by {} goes to {:?}",
+        tiles[2].topic,
+        tiles[2].agent,
+        route_to_room(&tiles[2], &rooms, 0.55)
+    );
+
+    let good = [tiles[0].hypervector];
+    println!("outliers: {:?}", detect_outliers(&tiles, &good, 0.6));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,19 +138,12 @@ mod tests {
     #[test]
     fn test_room_routing() {
         let seed = 0xDEAD;
+        // Rooms and tiles only share meaning through shared words.
+        let room = |words: &[&str]| hdc::hdc::bundle_words(words, seed);
         let rooms = vec![
-            (
-                "harbor".to_string(),
-                hdc::HyperVector::from_text("blockers bugs p0", seed),
-            ),
-            (
-                "forge".to_string(),
-                hdc::HyperVector::from_text("build css design", seed),
-            ),
-            (
-                "tide-pool".to_string(),
-                hdc::HyperVector::from_text("research trends zc", seed),
-            ),
+            ("harbor".to_string(), room(&["blockers", "bugs", "p0"])),
+            ("forge".to_string(), room(&["build", "css", "design"])),
+            ("tide-pool".to_string(), room(&["research", "trends", "zc"])),
         ];
 
         let tile = tile_to_vector("research", "zc-scholar", "new flux instruction found", seed);
@@ -137,8 +154,8 @@ mod tests {
     #[test]
     fn test_outlier_detection() {
         let seed = 0xDEAD;
-        let good = vec![hdc::HyperVector::from_text(
-            "constraint safety formal verification",
+        let good = vec![hdc::hdc::bundle_words(
+            &["safety", "zc-scholar", "formal verification"],
             seed,
         )];
 
@@ -147,7 +164,7 @@ mod tests {
             tile_to_vector("cats", "zc-bard", "look at this cat photo", seed), // outlier
         ];
 
-        let outliers = detect_outliers(&tiles, &good, 0.4);
+        let outliers = detect_outliers(&tiles, &good, 0.6);
         assert_eq!(outliers, vec![1]);
     }
 }
